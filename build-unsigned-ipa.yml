@@ -1,0 +1,61 @@
+name: Build unsigned VLC for iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["build-unsigned-ipa"]
+
+permissions:
+  contents: read
+
+env:
+  LANG: en_US.UTF-8
+  LC_ALL: en_US.UTF-8
+
+jobs:
+  build-iphone-ipa:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: Check out VLC for iOS
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install CocoaPods
+        run: sudo gem install cocoapods
+
+      - name: Install project dependencies
+        run: pod install --repo-update
+
+      - name: Build unsigned iPhone app
+        run: |
+          xcodebuild \
+            -workspace VLC.xcworkspace \
+            -scheme VLC-iOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/VLCBuild" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="$RUNNER_TEMP/VLCBuild/Build/Products/Release-iphoneos/VLC for iOS.app"
+          test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/VLC for iOS.app"
+          cd "$RUNNER_TEMP/ipa"
+          ditto -c -k --sequesterRsrc --keepParent Payload "$GITHUB_WORKSPACE/VLC-iOS-unsigned.ipa"
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: VLC-iOS-unsigned-IPA
+          path: VLC-iOS-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
